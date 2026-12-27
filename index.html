@@ -1,0 +1,905 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Biomecánica AI - Análisis de Ejercicios</title>
+    <link rel="manifest" href="./manifest.json">
+    <meta name="theme-color" content="#6366f1">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="apple-mobile-web-app-title" content="Biomecánica AI">
+    <link rel="apple-touch-icon" href="./icon-192.png">
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/pose/pose.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/drawing_utils/drawing_utils.js"></script>
+    <style>
+        :root {
+            --primary: #6366f1;
+            --primary-dark: #4f46e5;
+            --secondary: #10b981;
+            --accent: #f59e0b;
+            --danger: #ef4444;
+            --bg: #090d16;
+            --bg-card: #131c2e;
+            --bg-hover: #1e293b;
+            --text: #f8fafc;
+            --text-muted: #94a3b8;
+            --border: #1e293b;
+            --gemini: #4285f4;
+        }
+
+        * { margin: 0; padding: 0; box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+            background: var(--bg); color: var(--text);
+            min-height: 100vh; display: flex; flex-direction: column; overflow-x: hidden;
+        }
+
+        header {
+            padding: 12px 16px; background: var(--bg-card); border-bottom: 1px solid var(--border);
+            display: flex; justify-content: space-between; align-items: center; z-index: 10;
+        }
+
+        header h1 {
+            font-size: 1.05rem; font-weight: 700;
+            background: linear-gradient(135deg, var(--primary) 0%, var(--secondary) 100%);
+            -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+        }
+
+        .mode-toggle { display: flex; background: var(--bg); border-radius: 8px; padding: 2px; border: 1px solid var(--border); }
+        .mode-btn { background: transparent; border: none; color: var(--text-muted); padding: 6px 10px; font-size: 0.75rem; font-weight: 600; border-radius: 6px; cursor: pointer; }
+        .mode-btn.active { background: var(--primary); color: white; }
+
+        .viewport-container {
+            position: relative; width: 100%; height: 38vh; background: #000; overflow: hidden;
+            display: flex; align-items: center; justify-content: center;
+        }
+
+        #input-video { position: absolute; width: 100%; height: 100%; object-fit: contain; }
+        #output-canvas { position: absolute; width: 100%; height: 100%; object-fit: contain; pointer-events: none; }
+        .front-camera #input-video, .front-camera #output-canvas { transform: scaleX(-1); }
+
+        .upload-container {
+            position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
+            background: rgba(15, 23, 42, 0.9); gap: 12px; padding: 20px; text-align: center; z-index: 8;
+        }
+        .upload-container.hidden { display: none; }
+        .file-input-label { background: var(--primary); color: white; padding: 12px 24px; border-radius: 50px; font-weight: 600; font-size: 0.9rem; cursor: pointer; }
+
+        .floating-controls {
+            position: absolute; bottom: 10px; left: 50%; transform: translateX(-50%);
+            display: flex; gap: 8px; z-index: 5; width: 92%; max-width: 420px; justify-content: center;
+        }
+
+        .btn {
+            flex: 1; padding: 9px 14px; border: none; border-radius: 50px; font-size: 0.8rem; font-weight: 600;
+            cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 5px;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.3);
+        }
+        .btn:active { transform: scale(0.95); }
+        .btn-primary { background: var(--primary); color: white; }
+        .btn-danger { background: var(--danger); color: white; }
+        .btn-secondary { background: rgba(15, 23, 42, 0.85); backdrop-filter: blur(8px); color: var(--text); border: 1px solid var(--border); }
+        .btn-gemini { background: linear-gradient(135deg, #4285f4, #34a853); color: white; flex: 1.4; }
+
+        .dashboard {
+            flex: 1; background: var(--bg); padding: 14px; display: flex; flex-direction: column;
+            gap: 12px; overflow-y: auto; padding-bottom: 40px;
+        }
+
+        .exercise-scroll { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 4px; scrollbar-width: none; }
+        .exercise-scroll::-webkit-scrollbar { display: none; }
+        .exercise-chip {
+            flex: 0 0 auto; padding: 8px 14px; background: var(--bg-card); border: 1px solid var(--border);
+            border-radius: 20px; color: var(--text-muted); font-size: 0.85rem; font-weight: 600;
+            display: flex; align-items: center; gap: 6px; cursor: pointer;
+        }
+        .exercise-chip.active { background: var(--primary); color: white; border-color: var(--primary); }
+
+        .metrics-card { background: var(--bg-card); border-radius: 14px; padding: 12px; border: 1px solid var(--border); }
+        .metrics-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
+        .metrics-title { font-size: 0.9rem; font-weight: 600; display: flex; align-items: center; gap: 6px; }
+        .phase-badge { font-size: 0.75rem; padding: 4px 10px; border-radius: 12px; font-weight: 600; background: var(--bg-hover); color: var(--text-muted); }
+        .phase-badge.eccentric { background: rgba(245, 158, 11, 0.2); color: var(--accent); }
+        .phase-badge.concentric { background: rgba(16, 185, 129, 0.2); color: var(--secondary); }
+
+        .angles-list { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
+        .angle-box { background: var(--bg); padding: 10px 12px; border-radius: 10px; border-left: 3px solid var(--border); display: flex; flex-direction: column; gap: 2px; }
+        .angle-box.good { border-left-color: var(--secondary); }
+        .angle-box.warning { border-left-color: var(--accent); }
+        .angle-box.danger { border-left-color: var(--danger); }
+        .angle-label { font-size: 0.75rem; color: var(--text-muted); font-weight: 500; }
+        .angle-val { font-size: 1.2rem; font-weight: 700; font-family: monospace; }
+        .val-good { color: var(--secondary); }
+        .val-warning { color: var(--accent); }
+        .val-danger { color: var(--danger); }
+
+        .ai-card { background: var(--bg-card); border-radius: 14px; padding: 14px; border: 1px solid var(--border); }
+        .ai-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
+        .ai-header h3 { font-size: 0.9rem; font-weight: 600; display: flex; align-items: center; gap: 6px; color: var(--gemini); }
+        .ai-status { font-size: 0.7rem; color: var(--text-muted); }
+
+        .api-key-input {
+            width: 100%; padding: 8px 12px; background: var(--bg); border: 1px solid var(--border);
+            border-radius: 8px; color: var(--text); font-size: 0.8rem; margin-bottom: 10px;
+        }
+        .api-key-input:focus { outline: none; border-color: var(--gemini); }
+
+        .ai-response {
+            background: var(--bg); padding: 12px; border-radius: 10px; font-size: 0.8rem;
+            line-height: 1.6; color: var(--text); max-height: 300px; overflow-y: auto;
+            white-space: pre-wrap; border: 1px solid var(--border);
+        }
+        .ai-response.loading { color: var(--text-muted); font-style: italic; }
+
+        .guide-box { background: var(--bg-card); border-radius: 14px; padding: 12px 14px; border: 1px solid var(--border); font-size: 0.8rem; color: var(--text-muted); line-height: 1.4; }
+        .guide-box span { color: var(--primary); font-weight: 600; }
+
+        .status-bar { display: flex; justify-content: space-between; align-items: center; font-size: 0.75rem; color: var(--text-muted); padding: 0 4px; }
+        .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--danger); display: inline-block; margin-right: 6px; }
+        .dot.active { background: var(--secondary); box-shadow: 0 0 8px var(--secondary); }
+
+        .video-controls-bar { display: none; gap: 8px; align-items: center; margin-top: 4px; }
+        .video-controls-bar.active { display: flex; }
+        input[type="range"] { flex: 1; accent-color: var(--primary); }
+
+        .view-indicator {
+            font-size: 0.7rem; padding: 3px 8px; border-radius: 8px;
+            background: var(--bg-hover); color: var(--text-muted); margin-left: 8px;
+        }
+        .view-indicator.lateral { background: rgba(245, 158, 11, 0.2); color: var(--accent); }
+
+        #loading-overlay {
+            position: fixed; inset: 0; background: var(--bg); display: flex; flex-direction: column;
+            align-items: center; justify-content: center; gap: 16px; z-index: 100; transition: opacity 0.3s;
+        }
+        .spinner { width: 40px; height: 40px; border: 3px solid var(--border); border-top-color: var(--primary); border-radius: 50%; animation: spin 0.8s linear infinite; }
+        @keyframes spin { to { transform: rotate(360deg); } }
+    </style>
+</head>
+<body class="front-camera">
+    <div id="loading-overlay">
+        <div class="spinner"></div>
+        <div style="font-weight: 600; font-size: 0.95rem;">Cargando IA de Biomecánica...</div>
+    </div>
+
+    <header>
+        <h1>🏋️ Biomecánica AI <span class="view-indicator" id="view-indicator">Vista: Detectando...</span></h1>
+        <div class="mode-toggle">
+            <button class="mode-btn active" id="mode-cam-btn">Cámara</button>
+            <button class="mode-btn" id="mode-file-btn">Subir Video</button>
+        </div>
+    </header>
+
+    <div class="viewport-container" id="viewport">
+        <div class="upload-container hidden" id="upload-overlay">
+            <div style="font-size: 2rem;">📁</div>
+            <div style="font-size: 0.9rem; font-weight: 600;">Sube un video de tu ejercicio</div>
+            <p style="font-size: 0.75rem; color: var(--text-muted); max-width: 280px;">
+                Sube un video grabado previamente (MP4, MOV) para analizar sus ángulos y esqueleto fotograma a fotograma.
+            </p>
+            <label class="file-input-label">
+                Seleccionar Video
+                <input type="file" id="video-file-input" accept="video/*" style="display: none;">
+            </label>
+        </div>
+
+        <video id="input-video" playsinline muted></video>
+        <canvas id="output-canvas"></canvas>
+
+        <div class="floating-controls" id="cam-controls">
+            <button class="btn btn-primary" id="start-btn">▶️ Iniciar</button>
+            <button class="btn btn-danger" id="stop-btn" style="display: none;">⏹️ Detener</button>
+            <button class="btn btn-secondary" id="flip-btn">🔄 Voltear</button>
+        </div>
+    </div>
+
+    <div class="dashboard">
+        <div class="status-bar">
+            <div><span class="dot" id="status-dot"></span><span id="status-text">Listo.</span></div>
+            <button id="snapshot-btn" style="background:var(--bg-card); border:1px solid var(--border); color:var(--text); padding:4px 10px; border-radius:6px; font-size:0.75rem; cursor:pointer;">📸 Captura</button>
+        </div>
+
+        <div class="video-controls-bar" id="file-controls-bar">
+            <button id="play-pause-file-btn" class="btn btn-primary" style="flex:0; padding:6px 12px; font-size:0.75rem;">⏸️ Pausa</button>
+            <input type="range" id="video-seek" min="0" max="100" value="0" step="0.1">
+        </div>
+
+        <div class="exercise-scroll">
+            <div class="exercise-chip active" data-exercise="squat"><span>🦵</span> Sentadilla</div>
+            <div class="exercise-chip" data-exercise="bench"><span>🏋️</span> Press Banca</div>
+            <div class="exercise-chip" data-exercise="deadlift"><span>💪</span> Peso Muerto</div>
+        </div>
+
+        <div class="metrics-card">
+            <div class="metrics-header">
+                <div class="metrics-title"><span>📐</span> Ángulos Activos</div>
+                <div class="phase-badge" id="phase-badge">Fase: --</div>
+            </div>
+            <div class="angles-list" id="angles-grid"></div>
+        </div>
+
+        <div class="ai-card">
+            <div class="ai-header">
+                <h3>✨ Análisis con Google Gemini AI</h3>
+                <span class="ai-status" id="ai-status">Configura tu API Key</span>
+            </div>
+            <input type="password" class="api-key-input" id="gemini-api-key" placeholder="Pega aquí tu API Key de Gemini (Google AI Studio)">
+            <button class="btn btn-gemini" id="analyze-ai-btn" style="width:100%; margin-bottom:10px;">
+                🧠 Analizar Técnica con IA
+            </button>
+            <div class="ai-response loading" id="ai-response">
+                Aquí aparecerá el análisis personalizado de tu técnica basado en los ángulos detectados. Necesitas una API Key gratuita de Google AI Studio (aistudio.google.com).
+            </div>
+        </div>
+
+        <div class="guide-box" id="guide-box">
+            <span>💡 Consejo:</span> Coloca tu celular de perfil para sentadilla y peso muerto, o de frente para press banca.
+        </div>
+    </div>
+
+    <script>
+        const state = {
+            mode: 'camera',
+            currentExercise: 'squat',
+            isRunning: false,
+            facingMode: 'user',
+            pose: null,
+            camera: null,
+            lastAngles: {},
+            isAnalyzing: false,
+            visibleSide: 'left' // 'left' o 'right', se detecta automáticamente
+        };
+
+        const videoElement = document.getElementById('input-video');
+        const canvasElement = document.getElementById('output-canvas');
+        const canvasCtx = canvasElement.getContext('2d');
+        const loadingOverlay = document.getElementById('loading-overlay');
+        const uploadOverlay = document.getElementById('upload-overlay');
+        const videoFileInput = document.getElementById('video-file-input');
+
+        const startBtn = document.getElementById('start-btn');
+        const stopBtn = document.getElementById('stop-btn');
+        const flipBtn = document.getElementById('flip-btn');
+        const snapshotBtn = document.getElementById('snapshot-btn');
+
+        const modeCamBtn = document.getElementById('mode-cam-btn');
+        const modeFileBtn = document.getElementById('mode-file-btn');
+        const camControls = document.getElementById('cam-controls');
+        const fileControlsBar = document.getElementById('file-controls-bar');
+        const playPauseFileBtn = document.getElementById('play-pause-file-btn');
+        const videoSeek = document.getElementById('video-seek');
+
+        const statusDot = document.getElementById('status-dot');
+        const statusText = document.getElementById('status-text');
+        const anglesGrid = document.getElementById('angles-grid');
+        const phaseBadge = document.getElementById('phase-badge');
+        const guideBox = document.getElementById('guide-box');
+        const bodyTag = document.body;
+        const viewIndicator = document.getElementById('view-indicator');
+
+        const aiResponse = document.getElementById('ai-response');
+        const aiStatus = document.getElementById('ai-status');
+        const analyzeAiBtn = document.getElementById('analyze-ai-btn');
+        const geminiApiKeyInput = document.getElementById('gemini-api-key');
+
+        // MediaPipe landmark indices
+        const L = {
+            LS: 11, RS: 12,   // Shoulders
+            LE: 13, RE: 14,   // Elbows
+            LW: 15, RW: 16,   // Wrists
+            LH: 23, RH: 24,   // Hips
+            LK: 25, RK: 26,   // Knees
+            LA: 27, RA: 28,   // Ankles
+            LHeel: 29, RHeel: 30,
+            LFoot: 31, RFoot: 32
+        };
+
+        const exerciseConfig = {
+            squat: {
+                name: 'Sentadilla',
+                guide: 'Video de perfil (lateral) o frontal. La IA detecta automáticamente el lado visible.',
+                angles: [
+                    { id: 'knee', name: 'Rodilla', min: 90, max: 120 },
+                    { id: 'hip', name: 'Cadera', min: 80, max: 100 },
+                    { id: 'ankle', name: 'Tobillo', min: 20, max: 35 },
+                    { id: 'spine', name: 'Tronco', min: 170, max: 180 }
+                ]
+            },
+            bench: {
+                name: 'Press Banca',
+                guide: 'Video frontal o diagonal. Detecta ángulo de codo y apertura de hombros.',
+                angles: [
+                    { id: 'elbow', name: 'Codo', min: 75, max: 90 },
+                    { id: 'shoulder', name: 'Hombro', min: 30, max: 45 },
+                    { id: 'wrist', name: 'Muñeca', min: 160, max: 180 },
+                    { id: 'chest', name: 'Apertura', min: 60, max: 90 }
+                ]
+            },
+            deadlift: {
+                name: 'Peso Muerto',
+                guide: 'Video de perfil (lateral). Vigila que la espalda permanezca neutra.',
+                angles: [
+                    { id: 'knee', name: 'Rodilla', min: 120, max: 140 },
+                    { id: 'hip', name: 'Cadera', min: 110, max: 130 },
+                    { id: 'spine', name: 'Espalda', min: 170, max: 180 },
+                    { id: 'shoulder', name: 'Hombro', min: 170, max: 180 }
+                ]
+            }
+        };
+
+        function getLandmark(landmarks, idx) {
+            const lm = landmarks[idx];
+            if (!lm || lm.visibility < 0.4) return null;
+            return lm;
+        }
+
+        function calculateAngle3Points(landmarks, aIdx, bIdx, cIdx) {
+            const A = getLandmark(landmarks, aIdx);
+            const B = getLandmark(landmarks, bIdx);
+            const C = getLandmark(landmarks, cIdx);
+
+            if (!A || !B || !C) return null;
+
+            const BA = { x: A.x - B.x, y: A.y - B.y };
+            const BC = { x: C.x - B.x, y: C.y - B.y };
+
+            const dotProduct = BA.x * BC.x + BA.y * BC.y;
+            const magnitudeBA = Math.sqrt(BA.x ** 2 + BA.y ** 2);
+            const magnitudeBC = Math.sqrt(BC.x ** 2 + BC.y ** 2);
+
+            if (magnitudeBA === 0 || magnitudeBC === 0) return null;
+
+            let angle = Math.acos(Math.max(-1, Math.min(1, dotProduct / (magnitudeBA * magnitudeBC)))) * (180 / Math.PI);
+            return Math.round(angle);
+        }
+
+        // Detectar qué lado del cuerpo es más visible
+        function detectVisibleSide(landmarks) {
+            const leftVis = (landmarks[L.LS]?.visibility || 0) + (landmarks[L.LH]?.visibility || 0) + (landmarks[L.LK]?.visibility || 0) + (landmarks[L.LA]?.visibility || 0);
+            const rightVis = (landmarks[L.RS]?.visibility || 0) + (landmarks[L.RH]?.visibility || 0) + (landmarks[L.RK]?.visibility || 0) + (landmarks[L.RA]?.visibility || 0);
+            return leftVis >= rightVis ? 'left' : 'right';
+        }
+
+        // Obtener landmarks según el lado visible
+        function getSideLandmarks(side) {
+            if (side === 'left') {
+                return {
+                    shoulder: L.LS, elbow: L.LE, wrist: L.LW,
+                    hip: L.LH, knee: L.LK, ankle: L.LA,
+                    heel: L.LHeel, foot: L.LFoot
+                };
+            } else {
+                return {
+                    shoulder: L.RS, elbow: L.RE, wrist: L.RW,
+                    hip: L.RH, knee: L.RK, ankle: L.RA,
+                    heel: L.RHeel, foot: L.RFoot
+                };
+            }
+        }
+
+        function calculateAllAngles(landmarks) {
+            const config = exerciseConfig[state.currentExercise];
+            const angles = {};
+            const side = detectVisibleSide(landmarks);
+            state.visibleSide = side;
+            const s = getSideLandmarks(side);
+
+            // Actualizar indicador de vista
+            const otherSideVis = side === 'left' ?
+                (landmarks[L.RS]?.visibility || 0) + (landmarks[L.RK]?.visibility || 0) :
+                (landmarks[L.LS]?.visibility || 0) + (landmarks[L.LK]?.visibility || 0);
+
+            const isLateral = otherSideVis < 0.8;
+            viewIndicator.textContent = `Vista: ${isLateral ? 'Lateral' : 'Frontal'} (${side === 'left' ? 'Izq' : 'Der'})`;
+            viewIndicator.className = `view-indicator ${isLateral ? 'lateral' : ''}`;
+
+            if (state.currentExercise === 'squat') {
+                // Rodilla: cadera-rodilla-tobillo
+                angles.knee = calculateAngle3Points(landmarks, s.hip, s.knee, s.ankle);
+                // Cadera: hombro-cadera-rodilla
+                angles.hip = calculateAngle3Points(landmarks, s.shoulder, s.hip, s.knee);
+                // Tobillo: rodilla-tobillo-pie
+                angles.ankle = calculateAngle3Points(landmarks, s.knee, s.ankle, s.foot);
+                // Tronco: vertical (hombro-cadera) - usar promedio de ambos hombros y caderas si es frontal
+                const ls = getLandmark(landmarks, L.LS);
+                const rs = getLandmark(landmarks, L.RS);
+                const lh = getLandmark(landmarks, L.LH);
+                const rh = getLandmark(landmarks, L.RH);
+
+                if (ls && rs && lh && rh) {
+                    // Promedio de hombros y caderas
+                    const shoulderMid = { x: (ls.x + rs.x) / 2, y: (ls.y + rs.y) / 2 };
+                    const hipMid = { x: (lh.x + rh.x) / 2, y: (lh.y + rh.y) / 2 };
+                    // Calcular ángulo respecto a vertical
+                    const dx = shoulderMid.x - hipMid.x;
+                    const dy = shoulderMid.y - hipMid.y;
+                    const angleFromVertical = Math.atan2(Math.abs(dx), Math.abs(dy)) * (180 / Math.PI);
+                    angles.spine = Math.round(180 - angleFromVertical);
+                } else if (s.shoulder && s.hip) {
+                    // Lateral: calcular ángulo hombro-cadera-rodilla (ya cubierto por hip)
+                    // Para tronco en lateral, usar hombro-cadera-vertical
+                    const sh = getLandmark(landmarks, s.shoulder);
+                    const hp = getLandmark(landmarks, s.hip);
+                    if (sh && hp) {
+                        const dx = sh.x - hp.x;
+                        const dy = sh.y - hp.y;
+                        const angleFromVertical = Math.atan2(Math.abs(dx), Math.abs(dy)) * (180 / Math.PI);
+                        angles.spine = Math.round(180 - angleFromVertical);
+                    }
+                }
+            } else if (state.currentExercise === 'bench') {
+                // Codo: hombro-codo-muñeca
+                angles.elbow = calculateAngle3Points(landmarks, s.shoulder, s.elbow, s.wrist);
+                // Hombro: codo-hombro-cadera
+                angles.shoulder = calculateAngle3Points(landmarks, s.elbow, s.shoulder, s.hip);
+                // Muñeca: codo-muñeca-dedo medio (usar foot como proxy si no hay dedo)
+                angles.wrist = calculateAngle3Points(landmarks, s.elbow, s.wrist, s.foot);
+                // Apertura: hombros (ángulo entre ambos brazos)
+                const ls = getLandmark(landmarks, L.LS);
+                const rs = getLandmark(landmarks, L.RS);
+                const le = getLandmark(landmarks, L.LE);
+                const re = getLandmark(landmarks, L.RE);
+                if (ls && rs && le && re) {
+                    const leftArm = { x: le.x - ls.x, y: le.y - ls.y };
+                    const rightArm = { x: re.x - rs.x, y: re.y - rs.y };
+                    const dot = leftArm.x * rightArm.x + leftArm.y * rightArm.y;
+                    const magL = Math.sqrt(leftArm.x**2 + leftArm.y**2);
+                    const magR = Math.sqrt(rightArm.x**2 + rightArm.y**2);
+                    if (magL > 0 && magR > 0) {
+                        angles.chest = Math.round(Math.acos(Math.max(-1, Math.min(1, dot / (magL * magR)))) * (180 / Math.PI));
+                    }
+                }
+            } else if (state.currentExercise === 'deadlift') {
+                // Rodilla: cadera-rodilla-tobillo
+                angles.knee = calculateAngle3Points(landmarks, s.hip, s.knee, s.ankle);
+                // Cadera: hombro-cadera-rodilla
+                angles.hip = calculateAngle3Points(landmarks, s.shoulder, s.hip, s.knee);
+                // Espalda: hombro-cadera (ángulo respecto a vertical)
+                const sh = getLandmark(landmarks, s.shoulder);
+                const hp = getLandmark(landmarks, s.hip);
+                if (sh && hp) {
+                    const dx = sh.x - hp.x;
+                    const dy = sh.y - hp.y;
+                    const angleFromVertical = Math.atan2(Math.abs(dx), Math.abs(dy)) * (180 / Math.PI);
+                    angles.spine = Math.round(180 - angleFromVertical);
+                }
+                // Hombro: cadera-hombro-codo
+                angles.shoulder = calculateAngle3Points(landmarks, s.hip, s.shoulder, s.elbow);
+            }
+
+            // Filtrar ángulos nulos
+            const result = {};
+            for (const [key, val] of Object.entries(angles)) {
+                if (val !== null && !isNaN(val)) {
+                    result[key] = {
+                        value: val,
+                        name: config.angles.find(a => a.id === key)?.name || key,
+                        min: config.angles.find(a => a.id === key)?.min || 0,
+                        max: config.angles.find(a => a.id === key)?.max || 180
+                    };
+                }
+            }
+            return result;
+        }
+
+        function determinePhase(angles) {
+            if (!angles.knee && !angles.elbow) return { text: '--', class: '' };
+            const val = angles.knee?.value || angles.elbow?.value || 180;
+
+            if (state.currentExercise === 'squat' || state.currentExercise === 'deadlift') {
+                if (val < 105) return { text: 'Descenso (Excéntrica)', class: 'eccentric' };
+                return { text: 'Subida (Concéntrica)', class: 'concentric' };
+            } else {
+                if (val < 85) return { text: 'Descenso', class: 'eccentric' };
+                return { text: 'Empuje', class: 'concentric' };
+            }
+        }
+
+        function updateUI(angles) {
+            const config = exerciseConfig[state.currentExercise];
+            let html = '';
+
+            config.angles.forEach(angleConfig => {
+                const data = angles[angleConfig.id];
+                const val = data?.value;
+                let status = '';
+                let valClass = '';
+
+                if (val !== undefined) {
+                    if (val >= angleConfig.min && val <= angleConfig.max) {
+                        status = 'good';
+                        valClass = 'val-good';
+                    } else if (Math.abs(val - angleConfig.min) < 15 || Math.abs(val - angleConfig.max) < 15) {
+                        status = 'warning';
+                        valClass = 'val-warning';
+                    } else {
+                        status = 'danger';
+                        valClass = 'val-danger';
+                    }
+                }
+
+                html += `
+                    <div class="angle-box ${status}">
+                        <span class="angle-label">${angleConfig.name}</span>
+                        <span class="angle-val ${valClass}">${val !== undefined ? val + '°' : '--'}</span>
+                    </div>
+                `;
+            });
+
+            anglesGrid.innerHTML = html;
+            const phase = determinePhase(angles);
+            phaseBadge.textContent = `Fase: ${phase.text}`;
+            phaseBadge.className = `phase-badge ${phase.class}`;
+
+            state.lastAngles = angles;
+        }
+
+        async function initPose() {
+            try {
+                state.pose = new Pose({
+                    locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/pose/${file}`
+                });
+
+                state.pose.setOptions({
+                    modelComplexity: 1,
+                    smoothLandmarks: true,
+                    enableSegmentation: false,
+                    minDetectionConfidence: 0.5,
+                    minTrackingConfidence: 0.5
+                });
+
+                state.pose.onResults(onResults);
+                loadingOverlay.style.opacity = '0';
+                setTimeout(() => loadingOverlay.style.display = 'none', 300);
+            } catch (err) {
+                console.error("Error al iniciar MediaPipe:", err);
+                alert("Error al cargar la IA.");
+            }
+        }
+
+        function onResults(results) {
+            canvasCtx.save();
+            canvasCtx.clearRect(0, 0, canvasElement.width, canvasElement.height);
+
+            if (results.poseLandmarks) {
+                drawConnectors(canvasCtx, results.poseLandmarks, POSE_CONNECTIONS, {
+                    color: 'rgba(99, 102, 241, 0.7)',
+                    lineWidth: 3
+                });
+                drawLandmarks(canvasCtx, results.poseLandmarks, {
+                    color: '#10b981',
+                    lineWidth: 1,
+                    radius: 4
+                });
+
+                const angles = calculateAllAngles(results.poseLandmarks);
+                updateUI(angles);
+                drawAngleLines(canvasCtx, results.poseLandmarks);
+            }
+
+            canvasCtx.restore();
+        }
+
+        function drawAngleLines(ctx, landmarks) {
+            const config = exerciseConfig[state.currentExercise];
+            const colors = ['#ef4444', '#10b981', '#3b82f6', '#f59e0b'];
+            const side = state.visibleSide;
+            const s = side === 'left' ? {
+                shoulder: L.LS, elbow: L.LE, wrist: L.LW,
+                hip: L.LH, knee: L.LK, ankle: L.LA, foot: L.LFoot
+            } : {
+                shoulder: L.RS, elbow: L.RE, wrist: L.RW,
+                hip: L.RH, knee: L.RK, ankle: L.RA, foot: L.RFoot
+            };
+
+            // Dibujar líneas del lado visible
+            const drawLine = (a, b, color) => {
+                const A = landmarks[a];
+                const B = landmarks[b];
+                if (A && B && A.visibility > 0.4 && B.visibility > 0.4) {
+                    ctx.beginPath();
+                    ctx.moveTo(A.x * canvasElement.width, A.y * canvasElement.height);
+                    ctx.lineTo(B.x * canvasElement.width, B.y * canvasElement.height);
+                    ctx.strokeStyle = color;
+                    ctx.lineWidth = 4;
+                    ctx.lineCap = 'round';
+                    ctx.stroke();
+
+                    [A, B].forEach(pt => {
+                        ctx.beginPath();
+                        ctx.arc(pt.x * canvasElement.width, pt.y * canvasElement.height, 6, 0, 2 * Math.PI);
+                        ctx.fillStyle = color;
+                        ctx.fill();
+                        ctx.strokeStyle = '#ffffff';
+                        ctx.lineWidth = 2;
+                        ctx.stroke();
+                    });
+                }
+            };
+
+            if (state.currentExercise === 'squat' || state.currentExercise === 'deadlift') {
+                drawLine(s.hip, s.knee, colors[0]);
+                drawLine(s.knee, s.ankle, colors[1]);
+                drawLine(s.shoulder, s.hip, colors[2]);
+            } else if (state.currentExercise === 'bench') {
+                drawLine(s.shoulder, s.elbow, colors[0]);
+                drawLine(s.elbow, s.wrist, colors[1]);
+            }
+        }
+
+        async function processVideoFileFrame() {
+            if (state.mode === 'file' && state.isRunning && !videoElement.paused && !videoElement.ended) {
+                await state.pose.send({ image: videoElement });
+                videoSeek.value = (videoElement.currentTime / videoElement.duration) * 100;
+                requestAnimationFrame(processVideoFileFrame);
+            }
+        }
+
+        async function startCamera() {
+            if (state.camera) { try { state.camera.stop(); } catch(e){} }
+            try {
+                const stream = await navigator.mediaDevices.getUserMedia({
+                    video: { facingMode: state.facingMode, width: { ideal: 1280 }, height: { ideal: 720 } },
+                    audio: false
+                });
+                videoElement.srcObject = stream;
+                videoElement.loop = false;
+
+                await new Promise((resolve) => {
+                    videoElement.onloadedmetadata = () => {
+                        canvasElement.width = videoElement.videoWidth;
+                        canvasElement.height = videoElement.videoHeight;
+                        resolve();
+                    };
+                });
+
+                state.camera = new Camera(videoElement, {
+                    onFrame: async () => {
+                        if (state.isRunning && state.mode === 'camera') {
+                            await state.pose.send({ image: videoElement });
+                        }
+                    },
+                    width: canvasElement.width,
+                    height: canvasElement.height
+                });
+
+                await state.camera.start();
+                state.isRunning = true;
+
+                startBtn.style.display = 'none';
+                stopBtn.style.display = 'flex';
+                statusDot.classList.add('active');
+                statusText.textContent = 'Analizando en tiempo real (Cámara)...';
+
+            } catch (err) {
+                console.error(err);
+                alert("No se pudo iniciar la cámara.");
+            }
+        }
+
+        function stopCamera() {
+            state.isRunning = false;
+            if (state.camera) { try { state.camera.stop(); } catch(e){} }
+            if (videoElement.srcObject) {
+                videoElement.srcObject.getTracks().forEach(t => t.stop());
+                videoElement.srcObject = null;
+            }
+            startBtn.style.display = 'flex';
+            stopBtn.style.display = 'none';
+            statusDot.classList.remove('active');
+            statusText.textContent = 'Cámara detenida.';
+            canvasCtx.clearRect(0, 0, canvasElement.width, canvasElement.height);
+        }
+
+        modeCamBtn.addEventListener('click', () => {
+            state.mode = 'camera';
+            modeCamBtn.classList.add('active');
+            modeFileBtn.classList.remove('active');
+            uploadOverlay.classList.add('hidden');
+            camControls.style.display = 'flex';
+            fileControlsBar.classList.remove('active');
+            stopCamera();
+            videoElement.removeAttribute('src');
+            statusText.textContent = 'Modo Cámara listo.';
+        });
+
+        modeFileBtn.addEventListener('click', () => {
+            state.mode = 'file';
+            modeFileBtn.classList.add('active');
+            modeCamBtn.classList.remove('active');
+            stopCamera();
+            uploadOverlay.classList.remove('hidden');
+            camControls.style.display = 'none';
+            fileControlsBar.classList.remove('active');
+            statusText.textContent = 'Sube un video para analizar.';
+        });
+
+        videoFileInput.addEventListener('change', (e) => {
+            const file = e.target.files[0];
+            if (!file) return;
+
+            const fileURL = URL.createObjectURL(file);
+            videoElement.src = fileURL;
+            videoElement.load();
+            videoElement.loop = true;
+
+            videoElement.onloadedmetadata = () => {
+                canvasElement.width = videoElement.videoWidth;
+                canvasElement.height = videoElement.videoHeight;
+                uploadOverlay.classList.add('hidden');
+                fileControlsBar.classList.add('active');
+
+                bodyTag.classList.remove('front-camera');
+                videoElement.play();
+                state.isRunning = true;
+                playPauseFileBtn.textContent = '⏸️ Pausa';
+                statusDot.classList.add('active');
+                statusText.textContent = `Analizando video: ${file.name}`;
+                processVideoFileFrame();
+            };
+        });
+
+        playPauseFileBtn.addEventListener('click', () => {
+            if (videoElement.paused) {
+                videoElement.play();
+                state.isRunning = true;
+                playPauseFileBtn.textContent = '⏸️ Pausa';
+                processVideoFileFrame();
+            } else {
+                videoElement.pause();
+                state.isRunning = false;
+                playPauseFileBtn.textContent = '▶️ Reproducir';
+            }
+        });
+
+        videoSeek.addEventListener('input', (e) => {
+            if (videoElement.duration) {
+                videoElement.currentTime = (e.target.value / 100) * videoElement.duration;
+            }
+        });
+
+        startBtn.addEventListener('click', startCamera);
+        stopBtn.addEventListener('click', stopCamera);
+
+        flipBtn.addEventListener('click', () => {
+            state.facingMode = state.facingMode === 'user' ? 'environment' : 'user';
+            if (state.facingMode === 'user') bodyTag.classList.add('front-camera');
+            else bodyTag.classList.remove('front-camera');
+            if (state.isRunning && state.mode === 'camera') startCamera();
+        });
+
+        snapshotBtn.addEventListener('click', () => {
+            const link = document.createElement('a');
+            link.download = `analisis-${state.currentExercise}-${Date.now()}.png`;
+            link.href = canvasElement.toDataURL();
+            link.click();
+        });
+
+        document.querySelectorAll('.exercise-chip').forEach(chip => {
+            chip.addEventListener('click', () => {
+                document.querySelectorAll('.exercise-chip').forEach(c => c.classList.remove('active'));
+                chip.classList.add('active');
+                state.currentExercise = chip.dataset.exercise;
+                guideBox.innerHTML = `<span>💡 Consejo:</span> ${exerciseConfig[state.currentExercise].guide}`;
+                updateUI({});
+            });
+        });
+
+        const savedKey = localStorage.getItem('gemini_api_key');
+        if (savedKey) {
+            geminiApiKeyInput.value = savedKey;
+            aiStatus.textContent = 'API Key configurada ✓';
+            aiStatus.style.color = 'var(--secondary)';
+        }
+
+        geminiApiKeyInput.addEventListener('change', () => {
+            const key = geminiApiKeyInput.value.trim();
+            if (key) {
+                localStorage.setItem('gemini_api_key', key);
+                aiStatus.textContent = 'API Key guardada ✓';
+                aiStatus.style.color = 'var(--secondary)';
+            } else {
+                localStorage.removeItem('gemini_api_key');
+                aiStatus.textContent = 'Sin API Key';
+                aiStatus.style.color = 'var(--text-muted)';
+            }
+        });
+
+        analyzeAiBtn.addEventListener('click', async () => {
+            if (state.isAnalyzing) return;
+
+            const apiKey = geminiApiKeyInput.value.trim();
+            if (!apiKey) {
+                aiResponse.textContent = '⚠️ Por favor, ingresa tu API Key de Google Gemini primero. Puedes obtenerla gratis en aistudio.google.com';
+                aiResponse.classList.remove('loading');
+                return;
+            }
+
+            const angles = state.lastAngles;
+            if (Object.keys(angles).length === 0) {
+                aiResponse.textContent = '⚠️ No se han detectado ángulos aún. Asegúrate de que la cámara o el video esté activo y el cuerpo sea visible.';
+                aiResponse.classList.remove('loading');
+                return;
+            }
+
+            state.isAnalyzing = true;
+            analyzeAiBtn.disabled = true;
+            analyzeAiBtn.textContent = '⏳ Analizando...';
+            aiResponse.classList.add('loading');
+            aiResponse.textContent = 'Consultando a Google Gemini AI para analizar tu técnica...';
+
+            try {
+                const exerciseName = exerciseConfig[state.currentExercise].name;
+                const viewInfo = viewIndicator.textContent;
+                const angleLines = Object.values(angles).map(a =>
+                    `- ${a.name}: ${a.value}° (rango óptimo: ${a.min}°-${a.max}°)`
+                ).join('\n');
+
+                const prompt = `Eres un entrenador personal experto en biomecánica y levantamiento de pesas. Analiza la técnica de un atleta basándote en los ángulos articulares detectados durante el ejercicio "${exerciseName}".
+
+Vista de la cámara: ${viewInfo}
+Ángulos detectados (usando el lado más visible del cuerpo):
+${angleLines}
+
+Por favor proporciona:
+1. **Evaluación general** de la técnica (buena, necesita corrección, o riesgosa)
+2. **Puntos fuertes** observados
+3. **Áreas de mejora** con recomendaciones específicas y accionables
+4. **Riesgos de lesión** si los hay
+5. **Consejos de corrección** paso a paso
+
+Responde en español, de forma clara y concisa, con un tono motivador pero profesional. Usa formato con viñetas y negrita para los puntos clave.`;
+
+                const response = await fetch(
+                    `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent?key=${apiKey}`,
+                    {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({
+                            contents: [{ parts: [{ text: prompt }] }],
+                            generationConfig: {
+                                temperature: 0.7,
+                                maxOutputTokens: 800
+                            }
+                        })
+                    }
+                );
+
+                if (!response.ok) {
+                    const errorData = await response.json().catch(() => ({}));
+                    throw new Error(errorData.error?.message || `Error HTTP ${response.status}`);
+                }
+
+                const data = await response.json();
+                const text = data.candidates?.[0]?.content?.parts?.[0]?.text;
+
+                if (text) {
+                    aiResponse.textContent = text;
+                    aiResponse.classList.remove('loading');
+                    aiStatus.textContent = 'Análisis completado ✓';
+                    aiStatus.style.color = 'var(--secondary)';
+                } else {
+                    throw new Error('No se recibió respuesta del modelo');
+                }
+
+            } catch (err) {
+                console.error('Error Gemini:', err);
+                aiResponse.textContent = `❌ Error al consultar Gemini: ${err.message}\n\nVerifica que tu API Key sea válida y que tengas conexión a internet.`;
+                aiResponse.classList.remove('loading');
+                aiStatus.textContent = 'Error en análisis';
+                aiStatus.style.color = 'var(--danger)';
+            } finally {
+                state.isAnalyzing = false;
+                analyzeAiBtn.disabled = false;
+                analyzeAiBtn.textContent = '🧠 Analizar Técnica con IA';
+            }
+        });
+
+        initPose();
+        updateUI({});
+    </script>
+</body>
+</html>
